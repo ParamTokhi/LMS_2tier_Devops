@@ -1,0 +1,14 @@
+.git
+.github
+venv
+.venv
+.env
+__pycache__
+*.pyc
+docs
+README.md
+Dockerfile
+docker-compose*.yaml
+.terraform
+*.tfstate*
+terraform

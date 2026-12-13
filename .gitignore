@@ -2,3 +2,8 @@
 *.pyc
 __*__
 .env
+venv
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
