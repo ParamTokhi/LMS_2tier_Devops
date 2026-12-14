@@ -1,34 +1,27 @@
-version: '3.8'
-
 services:
-  mysql:
-    container_name: lms-db
+  db:
     image: mysql:8.4
+    container_name: lms-db
+    command: --sql-mode=NO_ENGINE_SUBSTITUTION
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_DATABASE: lms
     volumes:
       - db-data:/var/lib/mysql
-      - ./db/lms.sql:/docker-entrypoint-initdb.d/lms.sql
-    environment:
-      MYSQL_ROOT_PASSWORD:
-      MYSQL_DATABASE: lms
-      MYSQL_PASSWORD:
-      MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+      - ./db/lms.sql:/docker-entrypoint-initdb.d/01-lms.sql
+      - ./db/02-verify-default.sql:/docker-entrypoint-initdb.d/02-verify-default.sql
 
   app:
+    build: .
     container_name: lms
-    image: python:3.14-slim
     ports:
       - "5000:5000"
-    working_dir: /app
-    build:
-      context: .
-      dockerfile: Dockerfile
-    volumes:
-      - ./:/app
-    env_file: .env # using .env file to load the environment variables except for MYSQL_HOST
+    env_file: .env
     environment:
-      MYSQL_HOST: mysql
+      MYSQL_HOST: db
     depends_on:
-      - mysql
+      - db
+    restart: on-failure
 
 volumes:
   db-data:
