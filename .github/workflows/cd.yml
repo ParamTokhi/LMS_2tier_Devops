@@ -1,0 +1,58 @@
+name: CD
+
+on:
+  push:
+    branches: [master]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Log in to AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: eu-north-1
+
+      - name: Log in to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push the image
+        run: |
+          docker build -t ${{ steps.ecr.outputs.registry }}/lms-app:${{ github.sha }} .
+          docker push ${{ steps.ecr.outputs.registry }}/lms-app:${{ github.sha }}
+
+      - name: Deploy on EC2
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          IMAGE: ${{ steps.ecr.outputs.registry }}/lms-app:${{ github.sha }}
+          MYSQL_HOST: ${{ secrets.MYSQL_HOST }}
+          MYSQL_USER: ${{ secrets.MYSQL_USER }}
+          MYSQL_PASSWORD: ${{ secrets.MYSQL_PASSWORD }}
+          MYSQL_DB: ${{ secrets.MYSQL_DB }}
+          SECRET_KEY: ${{ secrets.SECRET_KEY }}
+        run: |
+          echo "$EC2_SSH_KEY" > key.pem
+          chmod 600 key.pem
+          ssh -o StrictHostKeyChecking=no -i key.pem ubuntu@$EC2_HOST "
+            aws ecr get-login-password --region eu-north-1 | docker login --username AWS --password-stdin $REGISTRY
+            docker pull $IMAGE
+            docker rm -f lms-app || true
+            docker run -d --name lms-app --restart unless-stopped -p 80:5000 \
+              -e FLASK_APP=app \
+              -e FLASK_DEBUG=False \
+              -e ENABLE_MAILER=False \
+              -e MYSQL_HOST='$MYSQL_HOST' \
+              -e MYSQL_USER='$MYSQL_USER' \
+              -e MYSQL_PASSWORD='$MYSQL_PASSWORD' \
+              -e MYSQL_DB='$MYSQL_DB' \
+              -e SECRET_KEY='$SECRET_KEY' \
+              $IMAGE
+          "
