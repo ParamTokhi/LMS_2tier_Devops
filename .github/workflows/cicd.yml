@@ -1,11 +1,22 @@
-name: CD
+name: Pipeline
 
 on:
   push:
-    branches: [master]
+  pull_request:
 
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Build the Docker image
+        run: docker build -t lms-app:test .
+
   deploy:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     steps:
       - name: Get the code
