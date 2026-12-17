@@ -14,6 +14,7 @@ resource "aws_instance" "app" {
   subnet_id              = aws_subnet.public.id
   vpc_security_group_ids = [aws_security_group.app.id]
   key_name               = var.key_name
+    iam_instance_profile = aws_iam_instance_profile.ec2_profile.name
 
   root_block_device {
     volume_size = 16
@@ -24,6 +25,7 @@ resource "aws_instance" "app" {
 apt-get update
 apt-get install -y docker.io mysql-client git
 usermod -aG docker ubuntu
+snap install aws-cli --classic
 EOF
 
   tags = {
