@@ -1,191 +1,104 @@
-# Library Management System
+# 2-Tier Library Management System on AWS (DevOps Project)
 
-![Release version](https://img.shields.io/badge/release-v2.0-blue)
+A Flask + MySQL web application deployed on AWS using Docker, Terraform and a GitHub Actions CI/CD pipeline.
 
-Library Management System is a Flask application for managing a library's
-books, members, and reservations, backed by MySQL.
+![Application running on AWS](docs/screenshots/live-site.png)
 
-![Library Management System v2.0](docs/screenshots/v2.0.png)
+*The application running on an AWS EC2 server (opened through the server's public IP).*
 
-## Release v2.0
 
-Version 2.0 updates the application for Python 3.14 and Flask 3.1, reorganizes
-the Flask code into MVC-focused packages, and redesigns and deduplicates the
-site's templates and frontend assets.
+## About this project
 
-- Pins the Flask, Werkzeug, database, mail, and scheduler dependencies in
-  `requirements.txt`. Flask routes import `escape` from MarkupSafe for
-  compatibility with current Flask releases.
-- Updates the Docker image to Python 3.14 and configures the Flask application
-  package as the entry point.
-- Organizes application code under `app/`: models, database access, managers,
-  controllers, extensions, utilities, and background tasks.
-- Extracts repeated Jinja markup, page styles, profile tabs, and book-image
-  uploader behavior into reusable macros, stylesheets, and JavaScript modules.
-- Self-hosts frontend libraries and fonts as separate local assets, avoiding
-  runtime CSS and JavaScript requests to third-party CDNs.
-- Adds a public-navbar shortcut to the admin dashboard for active admin
-  sessions.
-- Keeps project screenshots in `docs/screenshots/`.
+The application is an existing open-source Flask app. This repository contains my DevOps work around it:
 
-## Requirements
+- Containerizing the app with Docker and Docker Compose
+- Building the AWS infrastructure with Terraform
+- Creating a CI/CD pipeline with GitHub Actions
+- Deploying and troubleshooting the app on AWS
 
-- Python 3.14
-- MySQL 8.x for a local installation, or Docker with Docker Compose
+I did not change the application code or the database content.
 
-## Run locally on Windows
+## Architecture
 
-Creating a virtual environment is recommended, but optional. If you want one,
-create and activate it using the commands for your shell:
+![View the architecture diagram](docs/screenshots/architecture.png)
 
-### Command Prompt (CMD)
+- A custom VPC with one public subnet and two private subnets.
+- The EC2 server (public subnet) runs the app in a Docker container. Users reach it on port 80.
+- The MySQL database runs on Amazon RDS in the private subnets and is not reachable from the internet.
+- The database security group allows port 3306 only from the app's security group.
+- The Docker image is stored in Amazon ECR.
+- The EC2 server uses an IAM role to pull images from ECR, so no AWS keys are stored on it.
 
-```bat
-python -m venv .venv
-.venv\Scripts\activate.bat
-```
+## Tools used and why
 
-### PowerShell
+| Tool | Why I used it |
+|---|---|
+| Docker and Docker Compose | The app runs the same way on my laptop and on the server |
+| Terraform | The infrastructure is written as code, so it can be created and destroyed repeatedly |
+| GitHub Actions | Builds, checks and deploys automatically |
+| AWS EC2, RDS, VPC | Server, managed MySQL database and private network |
+| AWS ECR | Stores the Docker images inside my AWS account |
+| AWS IAM | Gives each part only the permission it needs |
+| Linux, Git | Working on the server and tracking changes |
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-```
+## CI/CD pipeline
 
-To install directly into your current Python environment instead, skip the
-virtual-environment commands above. Install the dependencies and create your
-environment file using your shell:
+The pipeline is defined in `.github/workflows/cicd.yml`.
 
-**CMD**
+1. **Push to any branch or open a pull request:** the `build` job builds the Docker image. If the build fails, the pipeline stops.
+2. **Merge to `master`:** after `build` passes, the `deploy` job runs.
+3. The `deploy` job logs in to AWS, builds the image, pushes it to ECR with the commit ID as the tag, connects to the EC2 server over SSH, pulls the new image and restarts the container.
+4. On branches and pull requests the `deploy` job is skipped, so unreviewed code never reaches the server.
 
-```bat
-python -m pip install -r requirements.txt
-copy .env.example .env
-```
+![View a successful pipeline run](docs/screenshots/pipeline.png)
 
-**PowerShell**
+More screenshots: [docs/screenshots](docs/screenshots)
 
-```powershell
-python -m pip install -r requirements.txt
-Copy-Item .env.example .env
-```
+## Security choices
 
-### Linux
+- Passwords and keys are stored in GitHub Secrets, never in the repository.
+- The pipeline uses a separate IAM user that can only push to one ECR repository.
+- The server uses an IAM role (pull-only) instead of stored keys.
+- The database is in private subnets.
+- Known trade-off: SSH (port 22) is open to the internet so GitHub Actions can connect, and it is protected only by the key pair. A future improvement is AWS Systems Manager.
+
+## How to run it
+
+### Locally with Docker Compose
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
+git clone https://github.com/ParamTokhi/LMS_2tier_Devops.git
+cd LMS_2tier_Devops
 cp .env.example .env
+# edit .env and fill in the values
+docker compose up -d --build
 ```
 
-Edit `.env` and set a unique `SECRET_KEY` and your MySQL connection settings.
-Generate a secret key with:
+Open `http://localhost:5000`.
 
-```bash
-python -c "import secrets; print(secrets.token_urlsafe(32))"
-```
+### On AWS
 
-Make sure MySQL is running, and create and initialize the database. On Windows
-CMD:
+1. In the `terraform` folder, create a `terraform.tfvars` file with `key_name`, `my_ip` and `db_password`.
+2. Run `terraform init`, then `terraform apply`.
+3. Update the GitHub Secrets `EC2_HOST` and `MYSQL_HOST` with the values from `terraform output`.
+4. On the EC2 server, load `db/lms.sql` and then `db/02-verify-default.sql` into the RDS database.
+5. Merge a change to `master` so the pipeline builds and deploys the app.
+6. Open `http://<EC2 public IP>`.
+7. When finished, run `terraform destroy` to avoid cost.
 
-```bat
-mysql -u root -p -e "CREATE DATABASE lms;"
-mysql -u root -p lms < db\lms.sql
-```
+Required GitHub Secrets: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `EC2_HOST`, `EC2_SSH_KEY`, `MYSQL_HOST`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_DB`, `SECRET_KEY`.
 
-On Linux:
+## Challenge and how I solved it
 
-```bash
-mysql -u root -p -e "CREATE DATABASE lms;"
-mysql -u root -p lms < db/lms.sql
-```
+| Problem | Cause | Fix |
+|---|---|---|
+| Login blocked by email verification | The app wanted an email to be verified | Disabled the mailer and set the default of `verify` to 1 with an SQL file |
 
-Set `MYSQL_HOST`, `MYSQL_USER`, `MYSQL_PASSWORD`, and `MYSQL_DB` in `.env` to
-match your MySQL installation. The default database name is `lms`.
+## Future improvements
 
-Start the development server:
+- Automated MySQL backups to S3 with a tested restore
+- CloudWatch logs and alarms
 
-**CMD**
+## Cost note
 
-```bat
-python -m flask --app app run
-```
-
-**PowerShell**
-
-```powershell
-python -m flask --app app run
-```
-
-**Linux**
-
-```bash
-python -m flask --app app run
-```
-
-Open <http://127.0.0.1:5000/> in your browser. To enable the Flask debugger
-and automatic reload during local development, run:
-
-```bash
-python -m flask --app app run --debug
-```
-
-Flask's CLI loads variables from the project's `.env` file. Alternatively,
-set `FLASK_APP=app` in the environment and run `python -m flask run`.
-
-## Run with Docker Compose
-
-Create `.env` from `.env.example`, set `SECRET_KEY`, and provide any needed
-application settings. Docker Compose configures `MYSQL_HOST` as the `mysql`
-service and initializes a new MySQL data volume from `db/lms.sql`.
-
-Build and start the application:
-
-```powershell
-docker compose up --build
-```
-
-The application is available at <http://localhost:5000/>. To stop the
-containers, press `Ctrl+C`; to stop and remove the containers, run
-`docker compose down`. The named MySQL data volume is retained by default.
-
-## Email configuration
-
-Email delivery is configured through the optional SMTP variables in `.env`:
-
-```dotenv
-ENABLE_MAILER=True
-MAIL_SERVER=smtp.gmail.com
-MAIL_PORT=587
-MAIL_USERNAME=
-MAIL_PASSWORD=
-MAIL_USE_TLS=True
-MAIL_USE_SSL=
-MAIL_DEBUG=1
-MAIL_DEFAULT_SENDER=sender@domain.com
-```
-
-Configure these values for your SMTP provider before using email-dependent
-features. The application uses
-[Flask-Mail](https://flask-mail.readthedocs.io/en/latest/).
-
-## Project structure
-
-```text
-app/
-  controllers/   Flask route handlers
-  database/      MySQL connection, DAOs, and repositories
-  extensions/    Flask-Mail and APScheduler setup
-  managers/      Application service/manager classes
-  models/        Actor, admin, book, and user models
-  tasks/         Background task entry points
-  utils/         Shared helpers
-templates/       Jinja templates and shared partials/macros
-static/
-  css/           Shared layout, component, and page styles
-  js/            Reusable page behavior
-  vendor/        Locally hosted third-party CSS, JS, and fonts
-db/              MySQL initialization script
-docs/screenshots/Project screenshots
-```
+The AWS resources are destroyed after each session to avoid cost, so there is no live link. See the demo video above.
