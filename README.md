@@ -20,7 +20,7 @@ I did not change the application code or the database content.
 
 ## Architecture
 
-[View the architecture diagram](docs/screenshots/architecture.png)
+![View the architecture diagram](docs/screenshots/architecture.png)
 
 - A custom VPC with one public subnet and two private subnets.
 - The EC2 server (public subnet) runs the app in a Docker container. Users reach it on port 80.
@@ -50,7 +50,7 @@ The pipeline is defined in `.github/workflows/cicd.yml`.
 3. The `deploy` job logs in to AWS, builds the image, pushes it to ECR with the commit ID as the tag, connects to the EC2 server over SSH, pulls the new image and restarts the container.
 4. On branches and pull requests the `deploy` job is skipped, so unreviewed code never reaches the server.
 
-[View a successful pipeline run](docs/screenshots/pipeline.png)
+![View a successful pipeline run](docs/screenshots/pipeline.png)
 
 More screenshots: [docs/screenshots](docs/screenshots)
 
